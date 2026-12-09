@@ -1,0 +1,32 @@
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    container_name: sbdg_db
+    environment:
+      POSTGRES_DB: ocorrencias
+      POSTGRES_USER: sbdg
+      POSTGRES_PASSWORD: sbdg
+    ports:
+      - "5433:5432"
+    volumes:
+      - ./db:/docker-entrypoint-initdb.d:ro
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sbdg -d ocorrencias"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: ./app
+    container_name: sbdg_app
+    environment:
+      DATABASE_URL: postgresql://sbdg:sbdg@db:5432/ocorrencias
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  dbdata:
