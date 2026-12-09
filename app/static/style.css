@@ -16,10 +16,10 @@ body { display: flex; }
 .aba.ativa { display: block; }
 h2 { font-size: 16px; margin: 4px 0 10px; }
 h3 { font-size: 13.5px; margin: 16px 0 6px; color: #1f4e79; }
-label { display: block; font-size: 12px; font-weight: 600; margin: 8px 0 3px; color: #444; }
-.checks label { font-weight: 400; display: flex; align-items: center; gap: 6px; margin: 2px 0; font-size: 13px; }
-input, select, textarea { width: 100%; padding: 6px 8px; border: 1px solid #c4c9d0; border-radius: 4px; font: inherit; background: #fff; }
-input[type=checkbox] { width: auto; }
+#painel label { display: block; font-size: 12px; font-weight: 600; margin: 8px 0 3px; color: #444; }
+#painel .checks label { font-weight: 400; display: flex; align-items: center; gap: 6px; margin: 2px 0; font-size: 13px; }
+#painel input, #painel select, #painel textarea { width: 100%; padding: 6px 8px; border: 1px solid #c4c9d0; border-radius: 4px; font: inherit; background: #fff; }
+#painel input[type=checkbox] { width: auto; }
 .linha { display: flex; gap: 8px; align-items: flex-end; margin-top: 8px; }
 .linha > div { flex: 1; }
 button { padding: 7px 12px; border: 1px solid #c4c9d0; border-radius: 4px; background: #fff; cursor: pointer; font: inherit; }
