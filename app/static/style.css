@@ -61,3 +61,9 @@ td, th { padding: 4px 6px; border-bottom: 1px solid #e3e6ea; text-align: left; }
 .legenda { background: rgba(255,255,255,.92); padding: 8px 10px; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.3); font-size: 12px; line-height: 1.6; max-width: 220px; }
 .legenda .q { display: inline-block; width: 14px; height: 10px; margin-right: 6px; vertical-align: middle; }
 .leaflet-container.modo-clique { cursor: crosshair; }
+
+.equip { display: flex; align-items: center; justify-content: center; border-radius: 3px; color: #fff;
+         font: 700 11px/1 "Segoe UI", sans-serif; border: 1px solid #fff; box-shadow: 0 0 2px rgba(0,0,0,.6); }
+.equip.ensino { background: #1f4e79; }
+.equip.saude { background: #b00020; font-size: 14px; }
+.legenda-equip { display: inline-flex; width: 14px; height: 14px; margin-right: 4px; vertical-align: middle; }

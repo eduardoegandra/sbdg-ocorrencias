@@ -5,7 +5,13 @@
 const STATUS_ROTULO = { aberta: 'Aberta', em_andamento: 'Em andamento', resolvida: 'Resolvida' };
 const CORES_DENSIDADE = ['#ffffcc', '#fed976', '#fd8d3c', '#e31a1c', '#800026'];
 
-const estado = { categorias: [], modo: null, quebras: [], marcadorNovo: null };
+const INDICADORES = {
+  taxa_mil_hab: { titulo: 'Ocorrências por mil habitantes', casas: 1 },
+  densidade_km2: { titulo: 'Ocorrências por km²', casas: 1 },
+  populacao: { titulo: 'População (Censo 2022)', casas: 0 },
+};
+
+const estado = { categorias: [], modo: null, quebras: [], marcadorNovo: null, indicador: 'taxa_mil_hab' };
 
 // ---------------------------------------------------------------------
 // Mapa e camadas
@@ -24,12 +30,27 @@ const camadaOcorrencias = L.geoJSON(null, {
   pointToLayer: (f, ll) => L.circleMarker(ll, estiloPonto(f)),
   onEachFeature: (f, layer) => layer.bindPopup(() => popupOcorrencia(f.properties), { minWidth: 240 }),
 }).addTo(mapa);
+const camadaSetores = L.geoJSON(null, {
+  style: { color: '#3b3b98', weight: 1, fillOpacity: 0, dashArray: '3,3' },
+  onEachFeature: (f, l) => l.bindTooltip(
+    `Setor ${f.properties.cd_setor} (${f.properties.situacao})<br>` +
+    `População: <b>${fmt(f.properties.populacao)}</b> · ${fmt(f.properties.domicilios)} domicílios<br>` +
+    `${fmt(f.properties.hab_km2)} hab/km²`, { sticky: true }),
+});
+const camadaEquipamentos = L.geoJSON(null, {
+  pointToLayer: (f, ll) => L.marker(ll, { icon: iconeEquipamento(f.properties.tipo) }),
+  onEachFeature: (f, l) => l.bindTooltip(
+    `<b>${esc(f.properties.nome)}</b><br>${f.properties.tipo === 'ensino' ? 'Ensino' : 'Saúde'}` +
+    ` · ${esc(f.properties.bairro || '—')}`),
+});
 const camadaAnalise = L.featureGroup().addTo(mapa);
 const camadaDesenho = L.featureGroup().addTo(mapa);
 
 L.control.layers(
   { 'OpenStreetMap': osm, 'Satélite': satelite },
-  { 'Bairros (densidade)': camadaBairros, 'Ocorrências': camadaOcorrencias,
+  { 'Bairros (indicador)': camadaBairros, 'Ocorrências': camadaOcorrencias,
+    'Escolas e saúde (CNEFE)': camadaEquipamentos,
+    'Setores censitários (IBGE)': camadaSetores,
     'Resultado das análises': camadaAnalise },
   { collapsed: false },
 ).addTo(mapa);
@@ -57,7 +78,15 @@ function classeDensidade(v) {
 
 function estiloBairro(f) {
   return { color: '#444', weight: 1.2, fillOpacity: 0.45,
-           fillColor: CORES_DENSIDADE[classeDensidade(f.properties.densidade_km2 || 0)] };
+           fillColor: CORES_DENSIDADE[classeDensidade(f.properties[estado.indicador] || 0)] };
+}
+
+function iconeEquipamento(tipo) {
+  const ensino = tipo === 'ensino';
+  return L.divIcon({
+    className: `equip ${ensino ? 'ensino' : 'saude'}`,
+    html: ensino ? 'E' : '+', iconSize: [16, 16], iconAnchor: [8, 8],
+  });
 }
 
 function estiloPonto(f) {
@@ -74,9 +103,11 @@ function popupBairro(f, layer) {
     const p = f.properties;
     L.popup().setLatLng(e.latlng).setContent(`
       <div class="popup"><h4>${esc(p.nome)}</h4>
+      <p>População: <b>${p.populacao != null ? fmt(p.populacao) : '—'}</b> hab. (Censo 2022)</p>
       <p>Área: <b>${p.area_km2.toLocaleString('pt-BR')} km²</b></p>
       <p>Ocorrências: <b>${p.total}</b> (${p.pendentes} pendentes)</p>
-      <p>Densidade: <b>${p.densidade_km2.toLocaleString('pt-BR')} /km²</b></p></div>`).openOn(mapa);
+      <p>Por mil habitantes: <b>${p.taxa_mil_hab != null ? fmt(p.taxa_mil_hab) : '—'}</b></p>
+      <p>Por km²: <b>${fmt(p.densidade_km2)}</b></p></div>`).openOn(mapa);
   });
 }
 
@@ -121,14 +152,17 @@ function atualizarLegenda() {
     const de = i === 0 ? 0 : q[i - 1];
     const ate = q[i];
     if (i > 0 && de === undefined) return '';
-    const txt = ate === undefined ? `&gt; ${fmt(de)}` : `${fmt(de)} – ${fmt(ate)}`;
+    const c0 = INDICADORES[estado.indicador].casas;
+    const txt = ate === undefined ? `&gt; ${fmt(de, c0)}` : `${fmt(de, c0)} – ${fmt(ate, c0)}`;
     return `<div><span class="q" style="background:${c}"></span>${txt}</div>`;
   }).join('');
   const cats = estado.categorias
     .map((c) => `<div><span class="bola" style="background:${c.cor}"></span>${esc(c.nome)}</div>`).join('');
   legenda.getContainer().innerHTML =
-    `<b>Ocorrências por km²</b>${faixas}<hr style="margin:4px 0"><b>Categorias</b>${cats}
-     <div style="margin-top:4px;color:#555">contorno tracejado = em andamento<br>transparente = resolvida</div>`;
+    `<b>${INDICADORES[estado.indicador].titulo}</b>${faixas}<hr style="margin:4px 0"><b>Categorias</b>${cats}
+     <div style="margin-top:4px;color:#555">contorno tracejado = em andamento<br>transparente = resolvida</div>
+     <hr style="margin:4px 0"><span class="equip ensino legenda-equip">E</span> Escola
+     &nbsp;<span class="equip saude legenda-equip">+</span> Saúde`;
 }
 
 // ---------------------------------------------------------------------
@@ -172,14 +206,29 @@ async function iniciar() {
   document.getElementById('n-categoria').innerHTML = estado.categorias
     .map((c) => `<option value="${c.id}">${esc(c.nome)}</option>`).join('');
   await recarregar(true);
+  const [setores, equipamentos] = await Promise.all([api('/api/setores'), api('/api/equipamentos')]);
+  camadaSetores.addData(setores);
+  camadaEquipamentos.addData(equipamentos);
 }
+
+function reclassificarBairros() {
+  const dens = estado.bairros.features.map((f) => f.properties[estado.indicador] || 0).sort((a, b) => a - b);
+  estado.quebras = [...new Set([0.2, 0.4, 0.6, 0.8].map((p) => dens[Math.floor(p * (dens.length - 1))]))];
+  camadaBairros.setStyle(estiloBairro);
+  atualizarLegenda();
+}
+document.getElementById('indicador').addEventListener('change', (e) => {
+  estado.indicador = e.target.value;
+  reclassificarBairros();
+});
 
 async function recarregar(ajustarZoom = false) {
   const qs = filtrosQS();
   const [bairros, ocorr] = await Promise.all([api(`/api/bairros?${qs}`), api(`/api/ocorrencias?${qs}`)]);
 
   // quebras por quantis da densidade (classificação do mapa coroplético)
-  const dens = bairros.features.map((f) => f.properties.densidade_km2 || 0).sort((a, b) => a - b);
+  estado.bairros = bairros;
+  const dens = bairros.features.map((f) => f.properties[estado.indicador] || 0).sort((a, b) => a - b);
   estado.quebras = [...new Set([0.2, 0.4, 0.6, 0.8].map((p) => dens[Math.floor(p * (dens.length - 1))]))];
 
   camadaBairros.clearLayers().addData(bairros);
@@ -362,6 +411,37 @@ document.getElementById('btn-clusters').addEventListener('click', async () => {
     }).join('')}</table>`;
 });
 
+document.getElementById('btn-equipamentos').addEventListener('click', async () => {
+  const raio = +val('a-eq-raio') || 200;
+  const extra = { raio_m: raio, prioridade_min: val('a-eq-prio') || 3 };
+  if (val('a-eq-tipo')) extra.tipo = val('a-eq-tipo');
+  const fc = await api(`/api/analise/equipamentos?${filtrosQS(extra)}`);
+  camadaAnalise.clearLayers();
+  fc.features.forEach((f) => {
+    const [lng, lat] = f.geometry.coordinates;
+    const p = f.properties;
+    L.circle([lat, lng], { radius: raio, color: p.tipo === 'ensino' ? '#1f4e79' : '#b00020',
+                           weight: 2, fillOpacity: 0.07 }).addTo(camadaAnalise);
+    L.marker([lat, lng], { icon: iconeEquipamento(p.tipo) })
+      .bindTooltip(`<b>${esc(p.nome)}</b><br>${p.total} ocorrência(s) a até ${raio} m`).addTo(camadaAnalise);
+    p.ocorrencias.forEach((o) => L.polyline([[lat, lng], [o.lat, o.lng]],
+      { color: o.cor, weight: 2, opacity: 0.8 }).addTo(camadaAnalise));
+  });
+  if (fc.features.length) mapa.fitBounds(camadaAnalise.getBounds(), { padding: [30, 30] });
+  resultado.innerHTML = `<h3>Escolas e saúde com ocorrências a até ${raio} m</h3>
+    <p>${fc.features.length} estabelecimento(s) afetado(s).</p>
+    <table><tr><th>Estabelecimento</th><th>Qtd.</th><th>Mais próxima</th></tr>${fc.features.map((f) => {
+      const p = f.properties; const o = p.ocorrencias[0];
+      return `<tr data-id="${o.id}" style="cursor:pointer">
+        <td><span class="equip ${p.tipo} legenda-equip">${p.tipo === 'ensino' ? 'E' : '+'}</span>${esc(p.nome)}
+          <small style="display:block;color:#666">${esc(p.bairro || '—')}</small></td>
+        <td>${p.total}</td>
+        <td><span class="bola" style="background:${o.cor}"></span>${o.distancia_m} m</td></tr>`;
+    }).join('')}</table>`;
+  resultado.querySelectorAll('tr[data-id]').forEach((tr) =>
+    tr.addEventListener('click', () => abrirOcorrencia(+tr.dataset.id)));
+});
+
 document.getElementById('btn-limpar-analise').addEventListener('click', () => {
   camadaAnalise.clearLayers(); camadaDesenho.clearLayers(); resultado.innerHTML = '';
 });
@@ -409,7 +489,7 @@ document.getElementById('form-importar').addEventListener('submit', async (e) =>
 // Utilitários
 // ---------------------------------------------------------------------
 function val(id) { return document.getElementById(id).value.trim(); }
-function fmt(n) { return Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 1 }); }
+function fmt(n, casas = 1) { return Number(n).toLocaleString('pt-BR', { maximumFractionDigits: casas }); }
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
 function mostrarAba(nome) { document.querySelector(`.abas button[data-aba=${nome}]`).click(); }
 

@@ -25,7 +25,13 @@
 
   <!-- FILTROS ----------------------------------------------------------- -->
   <section id="aba-filtros" class="aba ativa">
-    <h2>Filtrar ocorrências</h2>
+    <label for="indicador">Colorir bairros por</label>
+    <select id="indicador">
+      <option value="taxa_mil_hab">Ocorrências por mil habitantes</option>
+      <option value="densidade_km2">Ocorrências por km²</option>
+      <option value="populacao">População (Censo 2022)</option>
+    </select>
+    <h2 style="margin-top:14px">Filtrar ocorrências</h2>
     <label>Categorias</label>
     <div id="f-categorias" class="checks"></div>
     <label>Status</label>
@@ -93,6 +99,19 @@
       <div><label for="a-eps">Distância (m)</label><input type="number" id="a-eps" value="150" min="10" max="2000" step="10"></div>
       <div><label for="a-min">Mín. pontos</label><input type="number" id="a-min" value="6" min="2" max="100"></div>
       <button id="btn-clusters">Detectar</button>
+    </div>
+
+    <h3>Ocorrências graves perto de escolas e saúde</h3>
+    <p class="dica">Ocorrências não resolvidas próximas de escolas e unidades de saúde (CNEFE/IBGE).</p>
+    <div class="linha">
+      <div><label for="a-eq-raio">Raio (m)</label><input type="number" id="a-eq-raio" value="200" min="20" max="2000" step="10"></div>
+      <div><label for="a-eq-tipo">Tipo</label>
+        <select id="a-eq-tipo"><option value="">Ambos</option><option value="ensino">Escolas</option><option value="saude">Saúde</option></select></div>
+    </div>
+    <div class="linha">
+      <div><label for="a-eq-prio">Prioridade mínima</label>
+        <select id="a-eq-prio"><option value="3">Alta</option><option value="2">Média ou alta</option><option value="1">Todas</option></select></div>
+      <button id="btn-equipamentos">Analisar</button>
     </div>
 
     <button id="btn-limpar-analise">Limpar análises do mapa</button>
