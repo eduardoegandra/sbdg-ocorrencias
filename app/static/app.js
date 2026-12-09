@@ -340,7 +340,7 @@ document.getElementById('btn-clusters').addEventListener('click', async () => {
   const fc = await api(`/api/analise/clusters?${filtrosQS({ eps_m: +val('a-eps') || 150, min_pontos: +val('a-min') || 6 })}`);
   camadaAnalise.clearLayers();
   L.geoJSON(fc, {
-    style: (f) => ({ color: f.properties.cor, weight: 3, fillOpacity: 0.2, dashArray: '6,4' }),
+    style: (f) => ({ color: '#111', weight: 3, fillColor: f.properties.cor, fillOpacity: 0.25, dashArray: '8,5' }),
     onEachFeature: (f, l) => l.bindTooltip(
       `Foco ${f.properties.cluster + 1}: ${f.properties.total} ocorrências<br>Predomínio: ${esc(f.properties.categoria_predominante)}`),
   }).addTo(camadaAnalise);
