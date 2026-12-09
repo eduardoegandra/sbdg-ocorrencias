@@ -244,6 +244,13 @@ function cliqueNoMapa(e) {
   }
 }
 mapa.on('click', cliqueNoMapa);
+// o popup de uma ocorrência interrompe a propagação do clique até o mapa;
+// em modo de escolha de ponto, o clique sobre um marcador também vale
+camadaOcorrencias.on('click', (e) => {
+  if (!estado.modo) return;
+  setTimeout(() => mapa.closePopup());
+  cliqueNoMapa(e);
+});
 
 // ---------------------------------------------------------------------
 // Filtros
