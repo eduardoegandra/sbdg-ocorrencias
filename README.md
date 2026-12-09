@@ -84,7 +84,10 @@ sbdg-ocorrencias/
 ├── docker-compose.yml
 ├── db/
 │   ├── 01_schema.sql     # tabelas, índices GiST, gatilho, função e visão
-│   └── 02_seed.sql       # categorias, bairros (Voronoi) e ocorrências de exemplo
+│   └── 02_seed.sql       # categorias, bairros (CNEFE/IBGE) e ocorrências de exemplo
+├── scripts/
+│   ├── derivar_bairros_cnefe.sql   # gera os bairros a partir dos endereços do CNEFE
+│   └── gerar_ocorrencias_cnefe.sql # gera as ocorrências de demonstração
 └── app/
     ├── Dockerfile
     ├── requirements.txt
@@ -135,10 +138,46 @@ Filtros aceitos (query string): `categoria_id` (repetível), `status` (repetíve
 `bairro_id`, `inicio`, `fim` (AAAA-MM-DD). Documentação interativa em
 http://localhost:8000/docs.
 
-## Observação sobre os dados
+## Origem dos dados
 
-Os dados são **de demonstração**. Os **limites dos bairros são aproximados**:
-foram gerados com `ST_VoronoiPolygons` a partir de pontos aproximados do centro de
-cada bairro, recortados por um polígono que envolve a área urbana. As ocorrências
-são geradas aleatoriamente (com semente fixa) com `ST_GeneratePoints`, mais alguns
-focos de concentração. Limites oficiais podem ser carregados pela aba **Importar**.
+### Bairros
+
+Não existe malha oficial dos bairros de João Monlevade em formato vetorial: a
+[Malha de Bairros do Censo 2022 do IBGE](https://geoftp.ibge.gov.br/organizacao_do_territorio/malhas_territoriais/malhas_de_setores_censitarios__divisoes_intramunicipais/censo_2022/bairros/)
+cobre apenas 55 municípios de Minas Gerais (João Monlevade não está entre eles) e o
+OpenStreetMap não tem esses limites.
+
+Por isso os **65 bairros** foram **derivados do
+[CNEFE – Cadastro Nacional de Endereços para Fins Estatísticos](https://ftp.ibge.gov.br/Cadastro_Nacional_de_Enderecos_para_Fins_Estatisticos/Censo_Demografico_2022/Arquivos_CNEFE/)**
+(IBGE, Censo 2022), que traz os ~40 mil endereços do município com coordenadas e o
+bairro de cada um. O processo, todo em PostGIS, está em
+[`scripts/derivar_bairros_cnefe.sql`](scripts/derivar_bairros_cnefe.sql):
+
+1. normalização dos nomes das localidades (acentos e grafias divergentes);
+2. suavização do bairro de cada endereço pela maioria dos 15 vizinhos mais
+   próximos (operador KNN `<->`), eliminando "ilhas";
+3. diagrama de Voronoi dos endereços (`ST_VoronoiPolygons`) em EPSG:31983;
+4. dissolução das células por bairro (`ST_Union`);
+5. recorte pela mancha urbana (buffer dos endereços com fechamento morfológico).
+
+Cerca de 94% dos endereços do CNEFE ficam dentro do polígono do bairro informado
+no cadastro. Os limites refletem a ocupação real, mas **não são os limites legais**
+definidos pela prefeitura; se a prefeitura fornecer a malha oficial, basta carregá-la
+pela aba **Importar**.
+
+### Ocorrências
+
+As 294 ocorrências são **fictícias**, apenas para demonstração. Elas ficam sobre
+endereços reais do CNEFE (com o nome do logradouro no título), com categoria, status
+e data sorteados, além de quatro focos de concentração para a análise de DBSCAN. As
+datas são relativas ao momento da carga. Ver
+[`scripts/gerar_ocorrencias_cnefe.sql`](scripts/gerar_ocorrencias_cnefe.sql).
+
+### Como regerar `db/02_seed.sql`
+
+O seed já contém os dados prontos; os scripts só são necessários para refazer a
+derivação. Baixe `3136207_JOAO_MONLEVADE.zip` em
+`Arquivos_CNEFE/CSV/Municipio/31_MG/`, carregue as colunas 6, 10, 11, 12, 13, 26, 27
+e 28 do CSV numa tabela `cnefe (setor, localidade, tipo_logr, tit_logr, nome_logr,
+lat, lng, nv)` e execute os dois scripts da pasta `scripts/`. As tabelas
+`bairro_cnefe` e `ocorrencia_demo` resultantes são as que foram escritas no seed.
