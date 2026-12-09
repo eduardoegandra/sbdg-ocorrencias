@@ -24,11 +24,35 @@ CREATE TABLE categoria (
 -- Bairros (polígonos)
 -- ---------------------------------------------------------------------
 CREATE TABLE bairro (
-    id    SERIAL PRIMARY KEY,
-    nome  VARCHAR(100) NOT NULL UNIQUE,
-    geom  geometry(MultiPolygon, 4326) NOT NULL
+    id         SERIAL PRIMARY KEY,
+    nome       VARCHAR(100) NOT NULL UNIQUE,
+    populacao  INT,                                   -- habitantes (Censo 2022)
+    geom       geometry(MultiPolygon, 4326) NOT NULL
 );
 CREATE INDEX idx_bairro_geom ON bairro USING GIST (geom);
+
+-- ---------------------------------------------------------------------
+-- Setores censitários do IBGE (Censo 2022) com população e domicílios
+-- ---------------------------------------------------------------------
+CREATE TABLE setor_censitario (
+    cd_setor    VARCHAR(15) PRIMARY KEY,
+    situacao    VARCHAR(10) NOT NULL,                 -- Urbana / Rural
+    populacao   INT NOT NULL,
+    domicilios  INT NOT NULL,
+    geom        geometry(MultiPolygon, 4326) NOT NULL
+);
+CREATE INDEX idx_setor_geom ON setor_censitario USING GIST (geom);
+
+-- ---------------------------------------------------------------------
+-- Equipamentos públicos/privados: escolas e unidades de saúde (CNEFE)
+-- ---------------------------------------------------------------------
+CREATE TABLE equipamento (
+    id    SERIAL PRIMARY KEY,
+    tipo  VARCHAR(10) NOT NULL CHECK (tipo IN ('ensino', 'saude')),
+    nome  VARCHAR(120) NOT NULL,
+    geom  geometry(Point, 4326) NOT NULL
+);
+CREATE INDEX idx_equipamento_geom ON equipamento USING GIST (geom);
 
 -- ---------------------------------------------------------------------
 -- Ocorrências (pontos)
@@ -99,16 +123,42 @@ END;
 $$ LANGUAGE plpgsql;
 
 -- ---------------------------------------------------------------------
--- Visão: indicadores por bairro (área em km² e densidade de ocorrências)
+-- Função: estima a população dos bairros sem população informada por
+-- interpolação areal a partir dos setores censitários (cada setor
+-- contribui na proporção da sua área que cai dentro do bairro).
+-- Usada após importar novos limites de bairros.
+-- ---------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION fn_estimar_populacao_bairros() RETURNS INT AS $$
+DECLARE
+    n INT;
+BEGIN
+    UPDATE bairro b
+       SET populacao = (
+           SELECT ROUND(COALESCE(SUM(s.populacao
+                        * ST_Area(ST_Intersection(s.geom, b.geom)::geography)
+                        / NULLIF(ST_Area(s.geom::geography), 0)), 0))
+             FROM setor_censitario s
+            WHERE ST_Intersects(s.geom, b.geom))
+     WHERE b.populacao IS NULL;
+    GET DIAGNOSTICS n = ROW_COUNT;
+    RETURN n;
+END;
+$$ LANGUAGE plpgsql;
+
+-- ---------------------------------------------------------------------
+-- Visão: indicadores por bairro (área, população, ocorrências por km²
+-- e por mil habitantes)
 -- ---------------------------------------------------------------------
 CREATE OR REPLACE VIEW vw_indicadores_bairro AS
 SELECT b.id,
        b.nome,
+       b.populacao,
        ROUND((ST_Area(b.geom::geography) / 1e6)::numeric, 3)               AS area_km2,
        COUNT(o.id)                                                         AS total,
        COUNT(o.id) FILTER (WHERE o.status <> 'resolvida')                  AS pendentes,
        ROUND((COUNT(o.id) / NULLIF(ST_Area(b.geom::geography) / 1e6, 0))::numeric, 2)
-                                                                           AS densidade_km2
+                                                                           AS densidade_km2,
+       ROUND((COUNT(o.id) * 1000.0 / NULLIF(b.populacao, 0))::numeric, 2)  AS taxa_mil_hab
   FROM bairro b
   LEFT JOIN ocorrencia o ON o.bairro_id = b.id
  GROUP BY b.id;
