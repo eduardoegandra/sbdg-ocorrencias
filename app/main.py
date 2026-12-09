@@ -137,12 +137,14 @@ def listar_bairros(f: Filtros = Depends(filtros_dep)):
     # o filtro de bairro não se aplica aqui (todos os bairros são exibidos)
     f.where = [w for w in f.where if "f_bairro" not in w]
     sql = f"""
-        SELECT b.id, b.nome,
+        SELECT b.id, b.nome, b.populacao,
                ROUND((ST_Area(b.geom::geography) / 1e6)::numeric, 3)::float AS area_km2,
                COUNT(o.id) AS total,
                COUNT(o.id) FILTER (WHERE o.status <> 'resolvida') AS pendentes,
                ROUND((COUNT(o.id) / NULLIF(ST_Area(b.geom::geography) / 1e6, 0))::numeric, 2)::float
                    AS densidade_km2,
+               ROUND((COUNT(o.id) * 1000.0 / NULLIF(b.populacao, 0))::numeric, 2)::float
+                   AS taxa_mil_hab,
                ST_AsGeoJSON(b.geom, 6) AS geojson
           FROM bairro b
           LEFT JOIN ocorrencia o ON o.bairro_id = b.id {f.join_cond()}
@@ -158,7 +160,8 @@ async def importar_bairros(arquivo: UploadFile = File(...), campo_nome: str = "n
     """Importa limites de bairros de um arquivo GeoJSON (Polygon/MultiPolygon).
 
     Bairros com o mesmo nome são atualizados. Depois da importação todas as
-    ocorrências são reassociadas ao bairro que as contém.
+    ocorrências são reassociadas ao bairro que as contém e a população dos
+    bairros importados é estimada por interpolação areal dos setores censitários.
     """
     try:
         dados = json.loads(await arquivo.read())
@@ -183,15 +186,47 @@ async def importar_bairros(arquivo: UploadFile = File(...), campo_nome: str = "n
             conn.execute(
                 """
                 INSERT INTO bairro (nome, geom)
-                VALUES (%s, ST_Multi(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326))))
-                ON CONFLICT (nome) DO UPDATE SET geom = EXCLUDED.geom
+                VALUES (%s, ST_Multi(ST_CollectionExtract(
+                            ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326)), 3)))
+                ON CONFLICT (nome) DO UPDATE SET geom = EXCLUDED.geom, populacao = NULL
                 """,
                 (nome, json.dumps(geom)),
             )
             importados += 1
         reatribuidas = conn.execute("SELECT fn_reatribuir_bairros() AS n").fetchone()["n"]
+        conn.execute("SELECT fn_estimar_populacao_bairros()")
     return {"importados": importados, "ignorados": ignorados,
             "ocorrencias_reatribuidas": reatribuidas}
+
+
+# ---------------------------------------------------------------------------
+# Setores censitários e equipamentos (dados do IBGE)
+# ---------------------------------------------------------------------------
+@app.get("/api/setores")
+def listar_setores():
+    """Setores censitários do Censo 2022 com população e densidade demográfica."""
+    return feature_collection(consultar("""
+        SELECT s.cd_setor, s.situacao, s.populacao, s.domicilios,
+               ROUND((ST_Area(s.geom::geography) / 1e6)::numeric, 3)::float AS area_km2,
+               ROUND((s.populacao / NULLIF(ST_Area(s.geom::geography) / 1e6, 0))::numeric)::int
+                   AS hab_km2,
+               ST_AsGeoJSON(s.geom, 6) AS geojson
+          FROM setor_censitario s
+         ORDER BY s.cd_setor
+    """))
+
+
+@app.get("/api/equipamentos")
+def listar_equipamentos(tipo: Optional[str] = Query(None, pattern="^(ensino|saude)$")):
+    """Escolas e unidades de saúde (CNEFE/IBGE), com o bairro em que estão."""
+    return feature_collection(consultar("""
+        SELECT e.id, e.tipo, e.nome, b.nome AS bairro,
+               ST_AsGeoJSON(e.geom, 6) AS geojson
+          FROM equipamento e
+          LEFT JOIN bairro b ON ST_Contains(b.geom, e.geom)
+         WHERE %(tipo)s::text IS NULL OR e.tipo = %(tipo)s
+         ORDER BY e.tipo, e.nome
+    """, {"tipo": tipo}))
 
 
 # ---------------------------------------------------------------------------
@@ -380,6 +415,43 @@ def agrupamentos(eps_m: float = Query(150, ge=10, le=2000),
                ST_AsGeoJSON(ST_Transform(ST_Buffer(ST_ConvexHull(g.g), 25), 4326), 6) AS geojson
           FROM grupos g JOIN categoria c ON c.id = g.cat_predominante
          ORDER BY g.total DESC
+    """
+    return feature_collection(consultar(sql, f.params))
+
+
+@app.get("/api/analise/equipamentos")
+def ocorrencias_perto_de_equipamentos(
+        raio_m: float = Query(200, gt=0, le=2000),
+        tipo: Optional[str] = Query(None, pattern="^(ensino|saude)$"),
+        prioridade_min: int = Query(3, ge=1, le=3),
+        f: Filtros = Depends(filtros_dep)):
+    """Escolas/unidades de saúde com ocorrências pendentes de alta prioridade por perto.
+
+    Junção espacial por distância (ST_DWithin em geography) entre a tabela de
+    equipamentos e a de ocorrências não resolvidas.
+    """
+    f.params.update(raio=raio_m, tipo=tipo, pmin=prioridade_min)
+    cond = f.sql([
+        "o.status <> 'resolvida'",
+        "c.prioridade >= %(pmin)s",
+        "ST_DWithin(o.geom::geography, e.geom::geography, %(raio)s)",
+    ])
+    sql = f"""
+        SELECT e.id, e.tipo, e.nome,
+               (SELECT b.nome FROM bairro b WHERE ST_Contains(b.geom, e.geom) LIMIT 1) AS bairro,
+               COUNT(*) AS total,
+               json_agg(json_build_object(
+                   'id', o.id, 'titulo', o.titulo, 'cor', c.cor, 'status', o.status,
+                   'lat', ST_Y(o.geom), 'lng', ST_X(o.geom),
+                   'distancia_m', ROUND(ST_Distance(o.geom::geography, e.geom::geography)::numeric)
+               ) ORDER BY ST_Distance(o.geom::geography, e.geom::geography)) AS ocorrencias,
+               ST_AsGeoJSON(e.geom, 6) AS geojson
+          FROM equipamento e
+          JOIN ocorrencia o ON true
+          JOIN categoria c ON c.id = o.categoria_id
+          {cond} AND (%(tipo)s::text IS NULL OR e.tipo = %(tipo)s)
+         GROUP BY e.id
+         ORDER BY total DESC, e.nome
     """
     return feature_collection(consultar(sql, f.params))
 
