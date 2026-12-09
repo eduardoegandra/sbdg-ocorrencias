@@ -2,6 +2,13 @@
 
 Projeto Prático da disciplina **CSI803 – Banco de Dados Geográficos** (UFOP / DECSI).
 
+## Integrantes do grupo
+
+- Eduardo E Gandra
+- Livia M Gandra
+- Luis Gustavo
+- Tiago Henrique
+
 ## Problema
 
 Problemas de infraestrutura urbana (buracos na via, iluminação pública queimada,
