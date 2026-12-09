@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Geração das ocorrências de DEMONSTRAÇÃO sobre endereços reais do CNEFE.
--- Executar depois de derivar_bairros_cnefe.sql (usa as tabelas cnefe e
+-- Executar depois de derivar_dados_ibge.sql (usa as tabelas cnefe e
 -- cnefe_nome). Resultado: tabela "ocorrencia_demo", usada para escrever
 -- db/02_seed.sql. As ocorrências são fictícias; apenas a localização
 -- (endereço) e o nome do logradouro vêm do CNEFE.
