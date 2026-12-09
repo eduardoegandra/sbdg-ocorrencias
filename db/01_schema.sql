@@ -61,6 +61,7 @@ BEGIN
         SELECT b.id INTO NEW.bairro_id
           FROM bairro b
          WHERE ST_Contains(b.geom, NEW.geom)
+         ORDER BY ST_Area(b.geom)   -- se houver sobreposição, o menor bairro
          LIMIT 1;
     END IF;
 
@@ -90,7 +91,8 @@ DECLARE
 BEGIN
     UPDATE ocorrencia o
        SET bairro_id = (SELECT b.id FROM bairro b
-                         WHERE ST_Contains(b.geom, o.geom) LIMIT 1);
+                         WHERE ST_Contains(b.geom, o.geom)
+                         ORDER BY ST_Area(b.geom) LIMIT 1);
     GET DIAGNOSTICS n = ROW_COUNT;
     RETURN n;
 END;
