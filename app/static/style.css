@@ -67,3 +67,6 @@ td, th { padding: 4px 6px; border-bottom: 1px solid #e3e6ea; text-align: left; }
 .equip.ensino { background: #1f4e79; }
 .equip.saude { background: #b00020; font-size: 14px; }
 .legenda-equip { display: inline-flex; width: 14px; height: 14px; margin-right: 4px; vertical-align: middle; }
+
+/* evita o contorno de foco do navegador ao clicar em polígonos do mapa */
+.leaflet-container path.leaflet-interactive:focus { outline: none; }
