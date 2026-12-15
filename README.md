@@ -2,6 +2,8 @@
 
 Projeto Prático da disciplina **CSI803 – Banco de Dados Geográficos** (UFOP / DECSI).
 
+Documento da entrega (PDF): [docs/TP_CSI803_SBDG_Ocorrencias_Urbanas.pdf](docs/TP_CSI803_SBDG_Ocorrencias_Urbanas.pdf)
+
 ## Integrantes do grupo
 
 - Eduardo E Gandra
